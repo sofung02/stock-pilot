@@ -44,11 +44,29 @@ if [ ! -f "$ROOT_DIR/.env" ]; then
   sed -i.bak 's|^DATABASE_URL=.*|DATABASE_URL=sqlite+aiosqlite:///./stockpilot.db|' "$ROOT_DIR/.env" && rm -f "$ROOT_DIR/.env.bak"
 fi
 
+# Load .env so NEXT_PUBLIC_API_URL etc. are available during frontend build
+set -a
+# shellcheck disable=SC1091
+source "$ROOT_DIR/.env"
+set +a
+
 # 2. Backend setup
 echo "==> Setting up Python backend..."
 cd "$BACKEND_DIR"
-if [ ! -d ".venv" ]; then
-  python3 -m venv .venv
+if [ ! -x ".venv/bin/pip" ]; then
+  rm -rf .venv
+  if ! python3 -m venv .venv 2>/dev/null; then
+    echo "==> python3-venv not installed. Attempting to install via apt-get..."
+    if command -v apt-get >/dev/null 2>&1; then
+      PY_VER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+      apt-get update -qq && apt-get install -y -qq "python${PY_VER}-venv" python3-venv python3-pip
+      rm -rf .venv
+      python3 -m venv .venv
+    else
+      echo "Error: Failed to create Python virtualenv. Please install python3-venv and retry."
+      exit 1
+    fi
+  fi
 fi
 .venv/bin/pip install -q --upgrade pip
 .venv/bin/pip install -q -r requirements.txt
