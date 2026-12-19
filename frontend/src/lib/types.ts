@@ -95,6 +95,94 @@ export interface WatchlistRow {
   investing_score: number;
   bias: string;
   rsi14: number | null;
+  sparkline: number[];
+}
+
+export interface ChartMarker {
+  time: number;
+  position: "belowBar" | "aboveBar";
+  color: string;
+  shape: "arrowUp" | "arrowDown";
+  text: string;
+}
+
+export interface PriceLevel {
+  price: number;
+  kind: "support" | "resistance";
+  label: string;
+}
+
+export interface MtfSignal {
+  interval: string;
+  label: string;
+  signal: "STRONG_BUY" | "BUY" | "NEUTRAL" | "SELL" | "STRONG_SELL";
+  rsi14: number | null;
+  trend: "bullish" | "neutral" | "bearish";
+  macd_positive: boolean;
+}
+
+export interface FundamentalSnapshot {
+  symbol: string;
+  market_cap_b: number | null;
+  pe_ttm: number | null;
+  forward_pe: number | null;
+  pb_ratio: number | null;
+  rev_growth_pct: number | null;
+  gross_margin_pct: number | null;
+  net_margin_pct: number | null;
+  dividend_yield_pct: number | null;
+  next_earnings_date: string | null;
+  days_to_earnings: number | null;
+  source: string;
+}
+
+export interface NewsItem {
+  title: string;
+  publisher: string;
+  url: string;
+  published_at: string;
+  sentiment: "bullish" | "bearish" | "neutral";
+  impact: "high" | "medium" | "low";
+}
+
+export interface TerminalBundle {
+  symbol: string;
+  interval: string;
+  mode: "trading" | "investing";
+  quote: Quote;
+  bars: Bar[];
+  markers: ChartMarker[];
+  levels: PriceLevel[];
+  mtf_matrix: MtfSignal[];
+  decision: DecisionCard;
+  fundamentals: FundamentalSnapshot;
+  news: NewsItem[];
+}
+
+export interface ScannerRow {
+  symbol: string;
+  market: string;
+  name_en: string;
+  name_zh: string;
+  sector: string;
+  currency: string;
+  price: number;
+  change_pct: number;
+  trading_score: number;
+  bias: string;
+  rsi14: number | null;
+  volume_ratio: number | null;
+  entry_price: number;
+  stop_loss: number;
+  target_1: number;
+  setup_tags: string[];
+  sparkline: number[];
+}
+
+export interface AIChatResponse {
+  reply: string;
+  provider: string;
+  model: string;
 }
 
 export interface Position {

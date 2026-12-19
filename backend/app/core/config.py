@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     wecom_webhook_url: str = ""
     whatsapp_webhook_url: str = ""
 
+    # AI Research Assistant (Provider-Agnostic)
+    llm_provider: str = "gemini"
+    llm_model: str = "gemini-2.5-flash"
+    gemini_api_key: str = ""
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    ollama_base_url: str = "http://localhost:11434"
+
     # Alert Polling
     alert_poll_interval_seconds: int = 60
 

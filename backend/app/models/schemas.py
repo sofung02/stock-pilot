@@ -106,6 +106,101 @@ class WatchlistRowResponse(BaseModel):
     investing_score: float
     bias: str
     rsi14: float | None = None
+    sparkline: list[float] = []
+
+
+class ChartMarkerSchema(BaseModel):
+    time: int
+    position: Literal["belowBar", "aboveBar"]
+    color: str
+    shape: Literal["arrowUp", "arrowDown"]
+    text: str
+
+
+class PriceLevelSchema(BaseModel):
+    price: float
+    kind: Literal["support", "resistance"]
+    label: str
+
+
+class MtfSignalSchema(BaseModel):
+    interval: str
+    label: str
+    signal: Literal["STRONG_BUY", "BUY", "NEUTRAL", "SELL", "STRONG_SELL"]
+    rsi14: float | None = None
+    trend: Literal["bullish", "neutral", "bearish"] = "neutral"
+    macd_positive: bool = False
+
+
+class FundamentalSnapshot(BaseModel):
+    symbol: str
+    market_cap_b: float | None = None
+    pe_ttm: float | None = None
+    forward_pe: float | None = None
+    pb_ratio: float | None = None
+    rev_growth_pct: float | None = None
+    gross_margin_pct: float | None = None
+    net_margin_pct: float | None = None
+    dividend_yield_pct: float | None = None
+    next_earnings_date: str | None = None
+    days_to_earnings: int | None = None
+    source: str = "baseline"
+
+
+class NewsItemResponse(BaseModel):
+    title: str
+    publisher: str
+    url: str
+    published_at: str
+    sentiment: Literal["bullish", "bearish", "neutral"] = "neutral"
+    impact: Literal["high", "medium", "low"] = "medium"
+
+
+class TerminalBundleResponse(BaseModel):
+    symbol: str
+    interval: str
+    mode: Literal["trading", "investing"]
+    quote: QuoteResponse
+    bars: list[BarResponse]
+    markers: list[ChartMarkerSchema]
+    levels: list[PriceLevelSchema]
+    mtf_matrix: list[MtfSignalSchema]
+    decision: DecisionCardResponse
+    fundamentals: FundamentalSnapshot
+    news: list[NewsItemResponse]
+
+
+class ScannerRowResponse(BaseModel):
+    symbol: str
+    market: str
+    name_en: str
+    name_zh: str
+    sector: str
+    currency: str
+    price: float
+    change_pct: float
+    trading_score: float
+    bias: str
+    rsi14: float | None = None
+    volume_ratio: float | None = None
+    entry_price: float
+    stop_loss: float
+    target_1: float
+    setup_tags: list[str]
+    sparkline: list[float]
+
+
+class AIChatRequest(BaseModel):
+    symbol: str
+    question: str
+    lang: Literal["en", "zh"] = "en"
+    mode: Literal["trading", "investing"] = "trading"
+
+
+class AIChatResponse(BaseModel):
+    reply: str
+    provider: str
+    model: str
 
 
 class PaperOrderCreate(BaseModel):
@@ -222,6 +317,12 @@ class SettingsUpdateRequest(BaseModel):
     discord_webhook_url: str | None = None
     wecom_webhook_url: str | None = None
     whatsapp_webhook_url: str | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    gemini_api_key: str | None = None
+    openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
+    ollama_base_url: str | None = None
 
 
 class TestAlertRequest(BaseModel):

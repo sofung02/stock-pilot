@@ -9,16 +9,23 @@ from app.core.database import get_db
 from app.core.symbols import INSTRUMENT_CATALOG, normalize_symbol
 from app.models.entities import AlertEvent, AlertRule, Trade, WatchlistItem
 from app.models.schemas import (
+    AIChatRequest,
+    AIChatResponse,
     AlertEventResponse,
     AlertRuleCreate,
     AlertRuleResponse,
     BarResponse,
+    ChartMarkerSchema,
     DecisionCardResponse,
+    MtfSignalSchema,
     PaperOrderCreate,
     PortfolioSummaryResponse,
+    PriceLevelSchema,
     ProviderHealth,
     QuoteResponse,
+    ScannerRowResponse,
     SettingsUpdateRequest,
+    TerminalBundleResponse,
     TestAlertRequest,
     TradeResponse,
     WatchlistItemCreate,
@@ -26,14 +33,19 @@ from app.models.schemas import (
 )
 from app.notifiers.dispatcher import NotificationDispatcher, evaluate_alert_rules
 from app.providers.router import MarketDataRouter
+from app.services.ai_analyst import AIAnalystService
 from app.services.decision import build_decision_card
+from app.services.fundamentals import get_fundamentals, get_ticker_news
 from app.services.portfolio import execute_paper_order, get_portfolio_summary, import_trades_csv
+from app.services.scanner import run_market_scanner
+from app.services.signals import compute_chart_overlays, evaluate_timeframe_signal
 
 router = APIRouter(prefix="/api")
 
 # Shared singletons initialized at startup
 market_router: MarketDataRouter | None = None
 alert_dispatcher: NotificationDispatcher | None = None
+ai_analyst: AIAnalystService | None = None
 
 
 def get_market_router() -> MarketDataRouter:
@@ -44,6 +56,11 @@ def get_market_router() -> MarketDataRouter:
 def get_dispatcher() -> NotificationDispatcher:
     assert alert_dispatcher is not None
     return alert_dispatcher
+
+
+def get_ai_analyst() -> AIAnalystService:
+    assert ai_analyst is not None
+    return ai_analyst
 
 
 # --- Health & Market Pulse ---
@@ -134,6 +151,137 @@ async def get_decision_card(
     )
 
 
+@router.get("/terminal/{symbol}", response_model=TerminalBundleResponse)
+async def get_terminal_bundle(
+    symbol: str,
+    interval: Literal["15m", "1h", "1d", "1wk"] = "1d",
+    mode: Literal["trading", "investing"] = "trading",
+    db: AsyncSession = Depends(get_db),
+    mr: MarketDataRouter = Depends(get_market_router),
+    settings: Settings = Depends(get_settings),
+) -> TerminalBundleResponse:
+    norm = normalize_symbol(symbol)
+    quote, active_bars, bars_15m, bars_1h, bars_1d, bars_1w, fund, news, portfolio = await asyncio.gather(
+        mr.get_quote(norm),
+        mr.get_bars(norm, interval=interval),
+        mr.get_bars(norm, interval="15m"),
+        mr.get_bars(norm, interval="1h"),
+        mr.get_bars(norm, interval="1d"),
+        mr.get_bars(norm, interval="1wk"),
+        get_fundamentals(norm),
+        get_ticker_news(norm),
+        get_portfolio_summary(db, mr, usd_hkd_rate=settings.default_usd_hkd),
+    )
+
+    markers_raw, levels_raw = compute_chart_overlays(active_bars)
+    mtf_raw = [
+        evaluate_timeframe_signal("15m", "15M", bars_15m),
+        evaluate_timeframe_signal("1h", "1H", bars_1h),
+        evaluate_timeframe_signal("1d", "1D", bars_1d),
+        evaluate_timeframe_signal("1wk", "1W", bars_1w),
+    ]
+    decision = build_decision_card(
+        quote=quote,
+        bars=bars_1d or active_bars,
+        mode=mode,
+        settings=settings,
+        account_equity_usd=max(portfolio.total_equity_usd, 10_000.0),
+        usd_hkd_rate=settings.default_usd_hkd,
+    )
+
+    return TerminalBundleResponse(
+        symbol=norm,
+        interval=interval,
+        mode=mode,
+        quote=quote,
+        bars=active_bars,
+        markers=[
+            ChartMarkerSchema(
+                time=m.time,
+                position=m.position,  # type: ignore[arg-type]
+                color=m.color,
+                shape=m.shape,        # type: ignore[arg-type]
+                text=m.text,
+            )
+            for m in markers_raw
+        ],
+        levels=[
+            PriceLevelSchema(price=lv.price, kind=lv.kind, label=lv.label)  # type: ignore[arg-type]
+            for lv in levels_raw
+        ],
+        mtf_matrix=[
+            MtfSignalSchema(
+                interval=m.interval,
+                label=m.label,
+                signal=m.signal,      # type: ignore[arg-type]
+                rsi14=m.rsi14,
+                trend=m.trend,        # type: ignore[arg-type]
+                macd_positive=m.macd_positive,
+            )
+            for m in mtf_raw
+        ],
+        decision=decision,
+        fundamentals=fund,
+        news=news,
+    )
+
+
+@router.get("/scanner", response_model=list[ScannerRowResponse])
+async def get_market_scanner(
+    market: Literal["ALL", "US", "HK"] = "ALL",
+    setup: Literal["ALL", "BREAKOUT", "OVERSOLD", "MOMENTUM", "VOL_SURGE"] = "ALL",
+    mr: MarketDataRouter = Depends(get_market_router),
+    settings: Settings = Depends(get_settings),
+) -> list[ScannerRowResponse]:
+    return await run_market_scanner(mr, settings, market=market, setup_filter=setup)
+
+
+@router.post("/ai/chat", response_model=AIChatResponse)
+async def ai_analyst_chat(
+    payload: AIChatRequest,
+    db: AsyncSession = Depends(get_db),
+    mr: MarketDataRouter = Depends(get_market_router),
+    analyst: AIAnalystService = Depends(get_ai_analyst),
+    settings: Settings = Depends(get_settings),
+) -> AIChatResponse:
+    norm = normalize_symbol(payload.symbol)
+    quote, bars_15m, bars_1h, bars_1d, bars_1w, fund, news, portfolio = await asyncio.gather(
+        mr.get_quote(norm),
+        mr.get_bars(norm, interval="15m"),
+        mr.get_bars(norm, interval="1h"),
+        mr.get_bars(norm, interval="1d"),
+        mr.get_bars(norm, interval="1wk"),
+        get_fundamentals(norm),
+        get_ticker_news(norm),
+        get_portfolio_summary(db, mr, usd_hkd_rate=settings.default_usd_hkd),
+    )
+    decision = build_decision_card(
+        quote=quote,
+        bars=bars_1d,
+        mode=payload.mode,
+        settings=settings,
+        account_equity_usd=max(portfolio.total_equity_usd, 10_000.0),
+        usd_hkd_rate=settings.default_usd_hkd,
+    )
+    mtf = [
+        MtfSignalSchema(
+            interval=m.interval,
+            label=m.label,
+            signal=m.signal,  # type: ignore[arg-type]
+            rsi14=m.rsi14,
+            trend=m.trend,    # type: ignore[arg-type]
+            macd_positive=m.macd_positive,
+        )
+        for m in [
+            evaluate_timeframe_signal("15m", "15M", bars_15m),
+            evaluate_timeframe_signal("1h", "1H", bars_1h),
+            evaluate_timeframe_signal("1d", "1D", bars_1d),
+            evaluate_timeframe_signal("1wk", "1W", bars_1w),
+        ]
+    ]
+    return await analyst.ask(payload.question, payload.lang, decision, fund, mtf, news)
+
+
 # --- Watchlist ---
 
 @router.get("/watchlist", response_model=list[WatchlistRowResponse])
@@ -150,6 +298,7 @@ async def get_watchlist(
         bars = await mr.get_bars(item.symbol, interval="1d")
         t_card = build_decision_card(quote, bars, "trading", settings)
         i_card = build_decision_card(quote, bars, "investing", settings)
+        spark = [round(b.close, 2) for b in bars[-20:]] if bars else [quote.price]
         rows.append(
             WatchlistRowResponse(
                 symbol=item.symbol,
@@ -160,6 +309,7 @@ async def get_watchlist(
                 investing_score=i_card.total_score,
                 bias=t_card.bias,
                 rsi14=t_card.technicals.rsi14,
+                sparkline=spark,
             )
         )
     return rows
@@ -368,6 +518,7 @@ async def send_test_alert(
 async def get_runtime_settings(
     mr: MarketDataRouter = Depends(get_market_router),
     disp: NotificationDispatcher = Depends(get_dispatcher),
+    analyst: AIAnalystService = Depends(get_ai_analyst),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     return {
@@ -380,6 +531,11 @@ async def get_runtime_settings(
         "investing_weight_fund": settings.investing_weight_fund,
         "investing_weight_sentiment": settings.investing_weight_sentiment,
         "default_risk_per_trade_pct": settings.default_risk_per_trade_pct,
+        "llm_provider": analyst.provider,
+        "llm_model": analyst.model,
+        "llm_configured": bool(
+            analyst.gemini_api_key or analyst.openai_api_key or analyst.anthropic_api_key or analyst.provider == "ollama"
+        ),
         "channels_configured": {
             "telegram": bool(disp.telegram_bot_token and disp.telegram_chat_id),
             "discord": bool(disp.discord_webhook_url),
@@ -394,6 +550,7 @@ async def update_runtime_settings(
     payload: SettingsUpdateRequest,
     mr: MarketDataRouter = Depends(get_market_router),
     disp: NotificationDispatcher = Depends(get_dispatcher),
+    analyst: AIAnalystService = Depends(get_ai_analyst),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     mr.update_priorities(payload.hk_provider_priority, payload.us_provider_priority)
@@ -418,6 +575,14 @@ async def update_runtime_settings(
         discord_webhook_url=payload.discord_webhook_url,
         wecom_webhook_url=payload.wecom_webhook_url,
         whatsapp_webhook_url=payload.whatsapp_webhook_url,
+    )
+    analyst.update_config(
+        provider=payload.llm_provider,
+        model=payload.llm_model,
+        gemini_api_key=payload.gemini_api_key,
+        openai_api_key=payload.openai_api_key,
+        anthropic_api_key=payload.anthropic_api_key,
+        ollama_base_url=payload.ollama_base_url,
     )
     return {"status": "updated"}
 

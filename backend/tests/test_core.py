@@ -98,3 +98,22 @@ def test_api_endpoints_and_paper_order() -> None:
         port = client.get("/api/portfolio")
         assert port.status_code == 200
         assert any(p["symbol"] == "HK.00700" for p in port.json()["positions"])
+
+        term = client.get("/api/terminal/HK.00700?interval=1d&mode=trading")
+        assert term.status_code == 200
+        tbody = term.json()
+        assert tbody["symbol"] == "HK.00700"
+        assert len(tbody["mtf_matrix"]) == 4
+        assert tbody["fundamentals"]["symbol"] == "HK.00700"
+        assert len(tbody["news"]) >= 1
+
+        scan = client.get("/api/scanner?market=HK")
+        assert scan.status_code == 200
+        assert len(scan.json()) >= 5
+
+        chat = client.post(
+            "/api/ai/chat",
+            json={"symbol": "HK.00700", "question": "Should I buy now?", "lang": "zh", "mode": "trading"},
+        )
+        assert chat.status_code == 200
+        assert "HK.00700" in chat.json()["reply"]

@@ -18,6 +18,10 @@ export default function SettingsPage() {
   const [wecomWebhook, setWecomWebhook] = useState("");
   const [whatsappWebhook, setWhatsappWebhook] = useState("");
 
+  const [llmProvider, setLlmProvider] = useState("gemini");
+  const [llmModel, setLlmModel] = useState("gemini-2.5-flash");
+  const [llmApiKey, setLlmApiKey] = useState("");
+
   const load = async () => {
     const [p, r] = await Promise.all([api.getProvidersHealth(), api.getAlertRules()]);
     setProviders(p);
@@ -35,14 +39,25 @@ export default function SettingsPage() {
 
   const handleSaveChannels = async (e: React.FormEvent) => {
     e.preventDefault();
+    const llmPayload: Record<string, string | undefined> = {
+      llm_provider: llmProvider,
+      llm_model: llmModel,
+    };
+    if (llmApiKey) {
+      if (llmProvider === "gemini") llmPayload.gemini_api_key = llmApiKey;
+      else if (llmProvider === "openai") llmPayload.openai_api_key = llmApiKey;
+      else if (llmProvider === "anthropic") llmPayload.anthropic_api_key = llmApiKey;
+      else if (llmProvider === "ollama") llmPayload.ollama_base_url = llmApiKey;
+    }
     await api.updateSettings({
       telegram_bot_token: telegramToken || undefined,
       telegram_chat_id: telegramChatId || undefined,
       discord_webhook_url: discordWebhook || undefined,
       wecom_webhook_url: wecomWebhook || undefined,
       whatsapp_webhook_url: whatsappWebhook || undefined,
+      ...llmPayload,
     });
-    flash(t("Notification channels updated.", "通知渠道設定已更新。"));
+    flash(t("Settings & AI provider updated.", "系統與 AI 引擎設定已更新。"));
   };
 
   const handleTest = async (channel: "telegram" | "discord" | "wecom" | "whatsapp") => {
@@ -61,7 +76,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
       {statusMsg && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm shadow-lg">
           <CheckCircle2 className="w-4 h-4" />
@@ -161,6 +176,48 @@ export default function SettingsPage() {
               className="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700"
             />
           </label>
+        </div>
+
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+            {t("AI Trading Analyst (LLM Backend)", "AI 交易分析師（LLM 引擎設定）")}
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="text-slate-400">{t("Provider", "供應商")}</span>
+              <select
+                value={llmProvider}
+                onChange={(e) => setLlmProvider(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700"
+              >
+                <option value="gemini">Google Gemini</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic Claude</option>
+                <option value="ollama">Local Ollama</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-slate-400">{t("Model Name", "模型名稱")}</span>
+              <input
+                value={llmModel}
+                onChange={(e) => setLlmModel(e.target.value)}
+                placeholder="gemini-2.5-flash / gpt-4o-mini"
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-slate-400">
+                {llmProvider === "ollama" ? "Ollama Base URL" : t("API Key", "API 金鑰")}
+              </span>
+              <input
+                type={llmProvider === "ollama" ? "text" : "password"}
+                value={llmApiKey}
+                onChange={(e) => setLlmApiKey(e.target.value)}
+                placeholder={llmProvider === "ollama" ? "http://localhost:11434" : "Paste API key..."}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700"
+              />
+            </label>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

@@ -1,4 +1,5 @@
 import type {
+  AIChatResponse,
   AlertEvent,
   AlertRule,
   Bar,
@@ -6,6 +7,8 @@ import type {
   PortfolioSummary,
   ProviderHealth,
   Quote,
+  ScannerRow,
+  TerminalBundle,
   TradeRecord,
   WatchlistRow,
 } from "./types";
@@ -31,6 +34,21 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getProvidersHealth: () => fetchJson<ProviderHealth[]>("/api/providers/health"),
   getMarketPulse: () => fetchJson<{ benchmarks: Quote[]; usd_hkd_rate: number }>("/api/market/pulse"),
+  getTerminalBundle: (
+    symbol: string,
+    interval: "15m" | "1h" | "1d" | "1wk" = "1d",
+    mode: "trading" | "investing" = "trading"
+  ) =>
+    fetchJson<TerminalBundle>(
+      `/api/terminal/${encodeURIComponent(symbol)}?interval=${interval}&mode=${mode}`
+    ),
+  getScanner: (market: "ALL" | "US" | "HK" = "ALL", setup = "ALL") =>
+    fetchJson<ScannerRow[]>(`/api/scanner?market=${market}&setup=${setup}`),
+  askAI: (payload: { symbol: string; question: string; lang: "en" | "zh"; mode: "trading" | "investing" }) =>
+    fetchJson<AIChatResponse>("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getWatchlist: () => fetchJson<WatchlistRow[]>("/api/watchlist"),
   addToWatchlist: (symbol: string, group_name = "Core") =>
     fetchJson<{ status: string; symbol: string }>("/api/watchlist", {

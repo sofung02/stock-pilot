@@ -11,6 +11,7 @@ from app.core.symbols import DEFAULT_WATCHLIST_SYMBOLS
 from app.models.entities import WatchlistItem
 from app.notifiers.dispatcher import NotificationDispatcher, evaluate_alert_rules
 from app.providers.router import MarketDataRouter
+from app.services.ai_analyst import AIAnalystService
 from app.services.portfolio import ensure_default_cash
 
 
@@ -45,6 +46,7 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     routes.market_router = MarketDataRouter(settings)
     routes.alert_dispatcher = NotificationDispatcher(settings)
+    routes.ai_analyst = AIAnalystService(settings)
     await init_db()
     await _seed_initial_data()
 
